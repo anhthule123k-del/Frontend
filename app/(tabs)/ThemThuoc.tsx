@@ -1,0 +1,1589 @@
+
+import { useRouter, useFocusEffect } from "expo-router";
+import React, { useCallback, useState } from "react";
+import {
+  Alert,
+  Image,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import * as ExpoCamera from "expo-camera";
+// Ép kiểu để xử lý trường hợp TypeScript chưa nhận export CameraView
+const CameraView: any = (ExpoCamera as any).CameraView;
+import * as FileSystem from "expo-file-system/legacy";
+import { api, THONG_TIN_ID } from "../../services/api";
+import {
+  layThoiGianUong,
+  THOI_GIAN_MAC_DINH,
+  ThoiGianUong,
+} from "../../services/thoiGianUong";
+
+type Medicine = {
+  id: string;
+  tenThuoc: string;
+  mauSac: string;
+  gioUong: string[];
+  lieuDung: string; // Liều OCR nhận diện, dùng làm giá trị gợi ý
+  lieuDungTheoGio: Record<string, string>;
+  lanMoiNgay: string;
+  ghiChu: string;
+  congDung: string;
+  nhomThuoc: string;
+  tacDungPhu: string;
+  luuY: string;
+};
+
+type GoiYGio = {
+  label: string;
+  time: string;
+  icon: string;
+  color: string;
+  bg: string;
+};
+
+function goiYGio(
+  thoiGian: any,
+  gioMacDinh: ThoiGianUong
+): string[] {
+  const danhSachThoiGian = Array.isArray(thoiGian)
+    ? thoiGian
+    : [thoiGian];
+
+  const text = danhSachThoiGian
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+
+  const gioDuocNhac: string[] = [];
+
+  if (text.includes("sáng") || text.includes("morning")) {
+    gioDuocNhac.push(gioMacDinh.sang);
+  }
+
+  if (text.includes("trưa") || text.includes("noon")) {
+    gioDuocNhac.push(gioMacDinh.trua);
+  }
+
+  if (text.includes("chiều") || text.includes("afternoon")) {
+    gioDuocNhac.push(gioMacDinh.chieu);
+  }
+
+  if (
+    text.includes("tối") ||
+    text.includes("evening") ||
+    text.includes("đêm")
+  ) {
+    gioDuocNhac.push(gioMacDinh.toi);
+  }
+
+  return [...new Set(gioDuocNhac)];
+}
+
+export default function ThemThuoc() {
+  const [danhSachThuoc, setDanhSachThuoc] = useState<Medicine[]>([]);
+  const [dangLuu, setDangLuu] = useState(false);
+  const [dangQuet, setDangQuet] = useState(false);
+  const [anhXemTruoc, setAnhXemTruoc] = useState<string | null>(null);
+  const [mimeXemTruoc, setMimeXemTruoc] = useState("image/jpeg");
+
+  const [thoiGianUong, setThoiGianUong] =
+    useState<ThoiGianUong>(THOI_GIAN_MAC_DINH);
+
+  const router = useRouter();
+
+  // TẢI THIẾT LẬP GIỜ MỖI KHI MỞ MÀN HÌNH
+  useFocusEffect(
+    useCallback(() => {
+      let dangHoatDong = true;
+
+      const taiThoiGian = async () => {
+        try {
+          const data = await layThoiGianUong();
+
+          if (dangHoatDong) {
+            setThoiGianUong(data);
+          }
+        } catch (error) {
+          console.log("Lỗi tải giờ uống:", error);
+        }
+      };
+
+      taiThoiGian();
+
+      return () => {
+        dangHoatDong = false;
+      };
+    }, [])
+  );
+
+  // DANH SÁCH GIỜ GỢI Ý
+  const CAC_GIO_GOI_Y: GoiYGio[] = [
+    {
+      label: "Buổi sáng",
+      time: thoiGianUong.sang,
+      icon: "☀️",
+      color: "#D99A20",
+      bg: "#FFF8E8",
+    },
+    {
+      label: "Buổi trưa",
+      time: thoiGianUong.trua,
+      icon: "🌤️",
+      color: "#E28B3D",
+      bg: "#FFF1E6",
+    },
+    {
+      label: "Buổi chiều",
+      time: thoiGianUong.chieu,
+      icon: "🌇",
+      color: "#D97853",
+      bg: "#FFF0EA",
+    },
+    {
+      label: "Buổi tối",
+      time: thoiGianUong.toi,
+      icon: "🌙",
+      color: "#7274C9",
+      bg: "#F0F0FF",
+    },
+  ];
+
+  // TẠO THUỐC MỚI
+  const taoThuocMoi = (): Medicine => ({
+    id: `${Date.now()}-${Math.random()}`,
+    tenThuoc: "",
+    mauSac: "",
+    gioUong: [],
+    lieuDung: "",
+    lieuDungTheoGio: {},
+    lanMoiNgay: "",
+    ghiChu: "",
+    congDung: "",
+    nhomThuoc: "",
+    tacDungPhu: "",
+    luuY: "",
+  });
+
+  // THÊM THUỐC
+  const themThuocMoi = () => {
+    setDanhSachThuoc((prev) => [...prev, taoThuocMoi()]);
+  };
+
+  // XÓA THUỐC
+  const xoaThuoc = (id: string) => {
+    setDanhSachThuoc((prev) =>
+      prev.filter((item) => item.id !== id)
+    );
+  };
+
+  // CẬP NHẬT THÔNG TIN THUỐC
+  const capNhatThuoc = (
+    id: string,
+    field: keyof Medicine,
+    value: any
+  ) => {
+    setDanhSachThuoc((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, [field]: value } : item
+      )
+    );
+  };
+
+  // CHỌN HOẶC BỎ CHỌN GIỜ
+  const toggleGioUong = (id: string, time: string) => {
+    setDanhSachThuoc((prev) =>
+      prev.map((item) => {
+        if (item.id !== id) return item;
+
+        const gioMoi = item.gioUong.includes(time)
+          ? item.gioUong.filter((gio) => gio !== time)
+          : [...item.gioUong, time].sort();
+
+        return { ...item, gioUong: gioMoi };
+      })
+    );
+  };
+
+  // ================= QUÉT / CHỌN ẢNH - XEM TRƯỚC =================
+  const handleOCR = async (source: "camera" | "library") => {
+    try {
+      setDangQuet(true);
+
+      let imageUri: string | null = null;
+      let mimeType = "image/jpeg";
+
+      if (source === "camera") {
+        // Bộ quét tài liệu native (Android ML Kit / iOS VisionKit)
+        if (!CameraView.isDocumentScannerAvailable) {
+          Alert.alert(
+            "Không hỗ trợ",
+            "Thiết bị hiện không hỗ trợ bộ quét tài liệu native. Bạn có thể chọn ảnh từ thư viện."
+          );
+          return;
+        }
+
+        const result = await CameraView.scanDocumentAsync({
+          requestPdf: false,
+        });
+
+        if (!result || !result.pages || result.pages.length === 0) {
+          return;
+        }
+
+        imageUri = result.pages[0];
+      } else {
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ["images"],
+          base64: false,
+          quality: 1,
+        });
+
+        if (result.canceled) return;
+
+        const image = result.assets?.[0];
+        if (!image?.uri) {
+          Alert.alert("Lỗi", "Không lấy được đường dẫn ảnh.");
+          return;
+        }
+
+        imageUri = image.uri;
+        mimeType = image.mimeType || "image/jpeg";
+      }
+
+      if (!imageUri) {
+        Alert.alert("Lỗi", "Không tìm thấy ảnh.");
+        return;
+      }
+
+      // Chỉ mở xem trước; chưa gửi ảnh lên OCR
+      setAnhXemTruoc(imageUri);
+      setMimeXemTruoc(mimeType);
+    } catch (error: any) {
+      console.log("Lỗi quét/chọn ảnh:", error);
+      Alert.alert(
+        "Lỗi quét ảnh",
+        error?.message || "Không thể quét hoặc chọn ảnh."
+      );
+    } finally {
+      setDangQuet(false);
+    }
+  };
+
+  // ================= XÁC NHẬN ẢNH VÀ GỬI OCR =================
+  const xacNhanOCR = async () => {
+    if (!anhXemTruoc) {
+      Alert.alert("Thông báo", "Bạn chưa có ảnh để nhận diện.");
+      return;
+    }
+
+    try {
+      setDangQuet(true);
+
+      const imageBase64 = await FileSystem.readAsStringAsync(
+        anhXemTruoc,
+        { encoding: FileSystem.EncodingType.Base64 }
+      );
+
+      if (!imageBase64) {
+        throw new Error("Không đọc được dữ liệu ảnh.");
+      }
+
+      const response: any = await api("/don-thuoc/quet", {
+        method: "POST",
+        body: JSON.stringify({
+          imageBase64,
+          mimeType: mimeXemTruoc || "image/jpeg",
+        }),
+      });
+
+      if (!response?.success || !Array.isArray(response.data)) {
+        throw new Error(
+          response?.message || "Không nhận được kết quả OCR."
+        );
+      }
+
+      const medications = response.data;
+
+      if (medications.length === 0) {
+        Alert.alert(
+          "Thông báo",
+          "Không nhận diện được thuốc trong đơn."
+        );
+        return;
+      }
+
+      const danhSachMoi: Medicine[] = medications.map(
+        (medicine: any, index: number) => {
+          const ghiChuOCR = [
+            medicine.hoatChat
+              ? `Hoạt chất: ${medicine.hoatChat}`
+              : "",
+            medicine.nongDo
+              ? `Nồng độ: ${medicine.nongDo}`
+              : "",
+            medicine.truocSauAn &&
+            medicine.truocSauAn !== "KHONG"
+              ? `Trước/sau ăn: ${medicine.truocSauAn}`
+              : "",
+            medicine.ghiChu || "",
+          ]
+            .filter(Boolean)
+            .join(" | ");
+
+          return {
+            id: `${Date.now()}-${index}-${Math.random()}`,
+            tenThuoc: medicine.tenThuoc || "",
+            mauSac: "",
+            gioUong: goiYGio(
+              medicine.thoiGianUong,
+              thoiGianUong
+            ),
+            lieuDung: medicine.lieuDung || "",
+            lieuDungTheoGio: Object.fromEntries(
+              goiYGio(medicine.thoiGianUong, thoiGianUong).map((gio) => [
+                gio,
+                medicine.lieuDung || "",
+              ])
+            ),
+            lanMoiNgay:
+              medicine.lanMoiNgay != null
+                ? String(medicine.lanMoiNgay)
+                : "",
+            ghiChu: ghiChuOCR,
+            congDung: medicine.congDung || "",
+            nhomThuoc: medicine.nhomThuoc || "",
+            tacDungPhu: medicine.tacDungPhu || "",
+            luuY: medicine.luuY || "",
+          };
+        }
+      );
+
+      setDanhSachThuoc(danhSachMoi);
+      setAnhXemTruoc(null);
+
+      Alert.alert(
+        "Quét đơn thuốc thành công 🎉",
+        `Đã nhận diện ${danhSachMoi.length} thuốc.\\n\\nBạn hãy kiểm tra tên thuốc, liều từng giờ, số lần uống/ngày và giờ uống trước khi lưu.`
+      );
+    } catch (error: any) {
+      console.log("Lỗi OCR:", error);
+      Alert.alert(
+        "Lỗi OCR",
+        error?.message || "Không thể quét đơn thuốc."
+      );
+    } finally {
+      setDangQuet(false);
+    }
+  };
+
+  // ================= LƯU TẤT CẢ =================
+  const handleSaveAll = async () => {
+    if (danhSachThuoc.length === 0) {
+      Alert.alert(
+        "Thông báo",
+        "Chưa có thuốc nào trong danh sách."
+      );
+      return;
+    }
+
+    for (const medicine of danhSachThuoc) {
+      if (!medicine.tenThuoc.trim()) {
+        Alert.alert("Lỗi", "Có thuốc chưa nhập tên.");
+        return;
+      }
+
+      if (
+        medicine.lanMoiNgay.trim() &&
+        (
+          !Number.isInteger(Number(medicine.lanMoiNgay)) ||
+          Number(medicine.lanMoiNgay) <= 0
+        )
+      ) {
+        Alert.alert(
+          "Lỗi",
+          `Số lần uống/ngày của "${medicine.tenThuoc}" không hợp lệ.`
+        );
+        return;
+      }
+
+      if (medicine.gioUong.length === 0) {
+        Alert.alert(
+          "Lỗi",
+          `Bạn chưa chọn giờ uống cho thuốc "${medicine.tenThuoc}".`
+        );
+        return;
+      }
+
+      for (const gio of medicine.gioUong) {
+        if (!(medicine.lieuDungTheoGio?.[gio] || "").trim()) {
+          Alert.alert(
+            "Lỗi",
+            `Bạn chưa nhập liều uống lúc ${gio} cho thuốc "${medicine.tenThuoc}".`
+          );
+          return;
+        }
+      }
+
+    }
+
+    try {
+      setDangLuu(true);
+
+      let tongBanGhi = 0;
+
+      for (const medicine of danhSachThuoc) {
+        for (const gio of medicine.gioUong) {
+          await api("/thuoc", {
+            method: "POST",
+            body: JSON.stringify({
+              thongTinId: THONG_TIN_ID,
+              tenThuoc: medicine.tenThuoc.trim(),
+              mauThuoc: medicine.mauSac.trim() || null,
+              lieuDung: (medicine.lieuDungTheoGio?.[gio] || medicine.lieuDung).trim(),
+              lanMoiNgay: medicine.lanMoiNgay.trim()
+                ? Number(medicine.lanMoiNgay)
+                : null,
+              gioUong: gio,
+            }),
+          });
+
+          tongBanGhi++;
+        }
+      }
+
+      Alert.alert(
+        "Thành công 💚",
+        `Đã lưu ${danhSachThuoc.length} thuốc và ${tongBanGhi} lịch uống.`
+      );
+
+      setDanhSachThuoc([]);
+
+      router.push("/DanhSachThuoc");
+    } catch (error: any) {
+      console.log("Lỗi lưu thuốc:", error);
+
+      Alert.alert(
+        "Lỗi lưu thuốc",
+        error?.message ||
+          "Không thể lưu tất cả thuốc. Có thể một số thuốc đã lưu trước khi xảy ra lỗi."
+      );
+    } finally {
+      setDangLuu(false);
+    }
+  };
+
+  // ================= GIAO DIỆN =================
+  return (
+    <View style={styles.container}>
+      <Modal
+        visible={!!anhXemTruoc}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAnhXemTruoc(null)}
+      >
+        <View style={styles.previewOverlay}>
+          <View style={styles.previewCard}>
+            <Text style={styles.previewTitle}>Kiểm tra ảnh đơn thuốc</Text>
+            <Text style={styles.previewSubtitle}>
+              Hãy đảm bảo ảnh rõ, đủ sáng và không bị mất nội dung trước khi nhận diện.
+            </Text>
+
+            {anhXemTruoc ? (
+              <Image
+                source={{ uri: anhXemTruoc }}
+                style={styles.previewImage}
+                resizeMode="contain"
+              />
+            ) : null}
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={styles.previewUseButton}
+              onPress={xacNhanOCR}
+              disabled={dangQuet || dangLuu}
+            >
+              <Text style={styles.previewUseText}>
+                {dangQuet ? "⏳ ĐANG NHẬN DIỆN..." : "✓ DÙNG ẢNH NÀY"}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              style={styles.previewRetakeButton}
+              onPress={() => {
+                setAnhXemTruoc(null);
+                handleOCR("camera");
+              }}
+              disabled={dangQuet || dangLuu}
+            >
+              <Text style={styles.previewRetakeText}>↻ QUÉT LẠI</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
+      <ScrollView
+        contentContainerStyle={styles.form}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        {/* HEADER */}
+        <View style={styles.header}>
+          <View style={styles.headerIcon}>
+            <Text style={styles.headerEmoji}>💊</Text>
+          </View>
+
+          <Text style={styles.title}>
+            Thêm thuốc
+          </Text>
+
+          <Text style={styles.subtitle}>
+            Quản lý thuốc và lịch uống của bạn
+            {"\n"}một cách dễ dàng cùng HappyCare.
+          </Text>
+        </View>
+
+        {/* CÀI ĐẶT GIỜ */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.settingTimeButton}
+          onPress={() =>
+            router.push("/(tabs)/CaiDatThoiGian")
+          }
+          disabled={dangLuu || dangQuet}
+        >
+          <View style={styles.settingIconBox}>
+            <Text style={{ fontSize: 24 }}>⏰</Text>
+          </View>
+
+          <View style={styles.settingContent}>
+            <Text style={styles.settingTimeText}>
+              Thiết lập thời gian
+            </Text>
+
+            <Text style={styles.settingSubText}>
+              Tùy chỉnh giờ uống trong ngày
+            </Text>
+          </View>
+
+          <Text style={styles.arrow}>›</Text>
+        </TouchableOpacity>
+
+        {/* HIỂN THỊ GIỜ */}
+        <View style={styles.scheduleSummary}>
+          <Text style={styles.summaryTitle}>
+            🕒 Giờ uống đang thiết lập
+          </Text>
+
+          <View style={styles.summaryGrid}>
+            {CAC_GIO_GOI_Y.map((item) => (
+              <View
+                key={item.label}
+                style={[
+                  styles.summaryItem,
+                  { backgroundColor: item.bg },
+                ]}
+              >
+                <Text style={styles.summaryIcon}>
+                  {item.icon}
+                </Text>
+
+                <Text style={styles.summaryLabel}>
+                  {item.label}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.summaryTime,
+                    { color: item.color },
+                  ]}
+                >
+                  {item.time}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        {/* OCR */}
+        <View style={styles.sectionCard}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionIcon}>📷</Text>
+
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>
+                Quét đơn thuốc
+              </Text>
+
+              <Text style={styles.sectionSubtitle}>
+                Nhận diện thông tin từ ảnh đơn thuốc
+              </Text>
+            </View>
+          </View>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={styles.ocrButton}
+            onPress={() => handleOCR("camera")}
+            disabled={dangQuet || dangLuu}
+          >
+            <Text style={styles.ocrButtonText}>
+              {dangQuet
+                ? "⏳ ĐANG QUÉT ĐƠN THUỐC..."
+                : "📄  Quét tài liệu đơn thuốc"}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={styles.libraryButton}
+            onPress={() => handleOCR("library")}
+            disabled={dangQuet || dangLuu}
+          >
+            <Text style={styles.libraryButtonText}>
+              🖼️  Chọn ảnh từ thư viện
+            </Text>
+          </TouchableOpacity>
+
+          <Text style={styles.note}>
+            Hệ thống hỗ trợ nhận diện nhiều thuốc trong
+            cùng một đơn. Hãy kiểm tra lại kết quả OCR.
+          </Text>
+        </View>
+
+        {/* THÊM THỦ CÔNG */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={styles.addMedicineButton}
+          onPress={themThuocMoi}
+          disabled={dangLuu || dangQuet}
+        >
+          <Text style={styles.addMedicineIcon}>＋</Text>
+
+          <Text style={styles.addMedicineText}>
+            Thêm thuốc thủ công
+          </Text>
+        </TouchableOpacity>
+
+        {/* DANH SÁCH THUỐC */}
+        {danhSachThuoc.map((medicine, index) => (
+          <View
+            key={medicine.id}
+            style={styles.medicineCard}
+          >
+            {/* HEADER THUỐC */}
+            <View style={styles.cardHeader}>
+              <View style={styles.cardNumber}>
+                <Text style={styles.cardNumberText}>
+                  {index + 1}
+                </Text>
+              </View>
+
+              <View style={styles.cardHeaderInfo}>
+                <Text style={styles.cardTitle}>
+                  Thuốc {index + 1}
+                </Text>
+
+                <Text style={styles.cardSubtitle}>
+                  Thông tin và lịch uống
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                onPress={() => xoaThuoc(medicine.id)}
+                disabled={dangLuu}
+                style={styles.deleteButton}
+              >
+                <Text style={styles.deleteText}>
+                  ✕
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* TÊN THUỐC */}
+            <Text style={styles.label}>
+              Tên thuốc <Text style={styles.required}>*</Text>
+            </Text>
+
+            <TextInput
+              value={medicine.tenThuoc}
+              onChangeText={(value) =>
+                capNhatThuoc(
+                  medicine.id,
+                  "tenThuoc",
+                  value
+                )
+              }
+              style={styles.input}
+              placeholder="Nhập tên thuốc"
+              placeholderTextColor="#A3B3A9"
+              editable={!dangLuu}
+            />
+
+            {/* LIỀU DÙNG THEO TỪNG GIỜ */}
+            <Text style={styles.label}>Liều lượng từng lần uống <Text style={styles.required}>*</Text></Text>
+            <Text style={{ color: "#71877A", fontSize: 12, marginBottom: 10 }}>Chọn giờ uống bên dưới, sau đó nhập số viên hoặc ml riêng cho từng giờ.</Text>
+            {medicine.gioUong.map((gio) => (
+              <View key={`${medicine.id}-${gio}`} style={{ marginBottom: 12 }}>
+                <Text style={{ fontWeight: "700", color: "#355846", marginBottom: 6 }}>🕒 {gio}</Text>
+                <TextInput
+                  value={medicine.lieuDungTheoGio?.[gio] ?? medicine.lieuDung ?? ""}
+                  onChangeText={(value) => capNhatThuoc(medicine.id, "lieuDungTheoGio", { ...(medicine.lieuDungTheoGio || {}), [gio]: value })}
+                  style={styles.input}
+                  placeholder="Ví dụ: 1 viên, 2 viên, 5 ml"
+                  placeholderTextColor="#A3B3A9"
+                  editable={!dangLuu}
+                />
+              </View>
+            ))}
+
+            {/* SỐ LẦN */}
+            <Text style={styles.label}>
+              Số lần uống mỗi ngày
+            </Text>
+
+            <TextInput
+              value={medicine.lanMoiNgay}
+              onChangeText={(value) =>
+                capNhatThuoc(
+                  medicine.id,
+                  "lanMoiNgay",
+                  value
+                )
+              }
+              style={styles.input}
+              placeholder="Ví dụ: 2"
+              placeholderTextColor="#A3B3A9"
+              keyboardType="numeric"
+              editable={!dangLuu}
+            />
+
+            {/* MÀU THUỐC */}
+            <Text style={styles.label}>
+              Màu thuốc
+            </Text>
+
+            <TextInput
+              value={medicine.mauSac}
+              onChangeText={(value) =>
+                capNhatThuoc(
+                  medicine.id,
+                  "mauSac",
+                  value
+                )
+              }
+              style={styles.input}
+              placeholder="Nhập màu sắc thuốc"
+              placeholderTextColor="#A3B3A9"
+              editable={!dangLuu}
+            />
+
+            {/* GHI CHÚ OCR */}
+            {medicine.ghiChu ? (
+              <View style={styles.ocrNoteBox}>
+                <Text style={styles.ocrNoteTitle}>
+                  📋 Thông tin nhận diện
+                </Text>
+
+                <Text style={styles.ghiChuText}>
+                  {medicine.ghiChu}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* THÔNG TIN THUỐC */}
+            {(
+              medicine.congDung ||
+              medicine.nhomThuoc ||
+              medicine.tacDungPhu ||
+              medicine.luuY
+            ) ? (
+              <View style={styles.thongTinThuocBox}>
+                <Text style={styles.thongTinThuocTitle}>
+                  💊 Tìm hiểu về thuốc
+                </Text>
+
+                {medicine.congDung ? (
+                  <View style={styles.thongTinItem}>
+                    <Text style={styles.thongTinLabel}>
+                      🎯 Công dụng
+                    </Text>
+
+                    <Text style={styles.thongTinText}>
+                      {medicine.congDung}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {medicine.nhomThuoc ? (
+                  <View style={styles.thongTinItem}>
+                    <Text style={styles.thongTinLabel}>
+                      🧪 Nhóm thuốc
+                    </Text>
+
+                    <Text style={styles.thongTinText}>
+                      {medicine.nhomThuoc}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {medicine.tacDungPhu ? (
+                  <View style={styles.thongTinItem}>
+                    <Text style={styles.thongTinLabel}>
+                      ⚠️ Tác dụng phụ
+                    </Text>
+
+                    <Text style={styles.thongTinText}>
+                      {medicine.tacDungPhu}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {medicine.luuY ? (
+                  <View style={styles.thongTinItem}>
+                    <Text style={styles.thongTinLabel}>
+                      📌 Lưu ý
+                    </Text>
+
+                    <Text style={styles.thongTinText}>
+                      {medicine.luuY}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Text style={styles.thongTinCanhBao}>
+                  Thông tin tham khảo, không thay thế hướng dẫn
+                  của bác sĩ hoặc dược sĩ.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* GIỜ UỐNG */}
+            <View style={styles.timeHeader}>
+              <Text style={styles.label}>
+                Giờ uống <Text style={styles.required}>*</Text>
+              </Text>
+
+              <Text style={styles.timeHint}>
+                Chọn nhiều giờ
+              </Text>
+            </View>
+
+            <Text style={styles.noteGio}>
+              Chọn khung giờ phù hợp với hướng dẫn trên đơn thuốc.
+            </Text>
+
+            <View style={styles.khungGioUong}>
+              {CAC_GIO_GOI_Y.map((item) => {
+                const daChon = medicine.gioUong.includes(
+                  item.time
+                );
+
+                return (
+                  <TouchableOpacity
+                    key={`${item.label}-${item.time}`}
+                    activeOpacity={0.8}
+                    onPress={() =>
+                      toggleGioUong(
+                        medicine.id,
+                        item.time
+                      )
+                    }
+                    disabled={dangLuu || dangQuet}
+                    style={[
+                      styles.nutGioUong,
+                      {
+                        backgroundColor: daChon
+                          ? item.bg
+                          : "#FFFFFF",
+                        borderColor: daChon
+                          ? item.color
+                          : "#E1EAE4",
+                      },
+                    ]}
+                  >
+                    <Text style={styles.iconGio}>
+                      {item.icon}
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.tenBuoi,
+                        daChon && {
+                          color: item.color,
+                          fontWeight: "700",
+                        },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.gio,
+                        daChon && {
+                          color: item.color,
+                        },
+                      ]}
+                    >
+                      {item.time}
+                    </Text>
+
+                    {daChon && (
+                      <View
+                        style={[
+                          styles.checkCircle,
+                          { backgroundColor: item.color },
+                        ]}
+                      >
+                        <Text style={styles.checkText}>
+                          ✓
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.selectedTimeBox}>
+              <Text style={styles.selectedTimeText}>
+                {medicine.gioUong.length > 0
+                  ? `✓ Đã chọn ${medicine.gioUong.length} khung giờ: ${medicine.gioUong.join(", ")}`
+                  : "Chưa chọn giờ uống"}
+              </Text>
+            </View>
+          </View>
+        ))}
+
+        {/* NÚT LƯU */}
+        {danhSachThuoc.length > 0 && (
+          <TouchableOpacity
+            activeOpacity={0.85}
+            style={[
+              styles.saveButton,
+              (dangLuu || dangQuet) && {
+                opacity: 0.6,
+              },
+            ]}
+            onPress={handleSaveAll}
+            disabled={dangLuu || dangQuet}
+          >
+            <Text style={styles.saveButtonText}>
+              {dangLuu
+                ? "⏳ ĐANG LƯU..."
+                : `💾  LƯU ${danhSachThuoc.length} THUỐC`}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* LƯU Ý */}
+        <View style={styles.warningBox}>
+          <Text style={styles.warningIcon}>
+            ⚠️
+          </Text>
+
+          <Text style={styles.warningText}>
+            Hãy đối chiếu liều dùng và giờ uống với đơn thuốc
+            hoặc hướng dẫn của bác sĩ trước khi lưu.
+          </Text>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+// ================= STYLE =================
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#F4FBF7",
+  },
+
+  form: {
+    padding: 20,
+    paddingBottom: 45,
+  },
+
+  // HEADER
+  header: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 24,
+  },
+
+  headerIcon: {
+    width: 76,
+    height: 76,
+    borderRadius: 25,
+    backgroundColor: "#DDF5E8",
+    justifyContent: "center",
+    alignItems: "center",
+    marginBottom: 14,
+  },
+
+  headerEmoji: {
+    fontSize: 36,
+  },
+
+  title: {
+    fontSize: 26,
+    fontWeight: "800",
+    color: "#225C43",
+    textAlign: "center",
+    textTransform: "capitalize",
+  },
+
+  subtitle: {
+    textAlign: "center",
+    color: "#7B9185",
+    fontSize: 14,
+    lineHeight: 22,
+    marginTop: 10,
+  },
+
+  // THIẾT LẬP GIỜ
+  settingTimeButton: {
+    backgroundColor: "#FFFFFF",
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 15,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#E1EEE5",
+    marginBottom: 18,
+  },
+
+  settingIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: "#E4F5EC",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 13,
+  },
+
+  settingContent: {
+    flex: 1,
+  },
+
+  settingTimeText: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#347255",
+  },
+
+  settingSubText: {
+    fontSize: 12,
+    color: "#91A397",
+    marginTop: 5,
+  },
+
+  arrow: {
+    fontSize: 28,
+    color: "#79A58A",
+    marginLeft: 8,
+  },
+
+  // TÓM TẮT GIỜ
+  scheduleSummary: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E5EFE8",
+    marginBottom: 22,
+  },
+
+  summaryTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#315E48",
+    marginBottom: 14,
+  },
+
+  summaryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+
+  summaryItem: {
+    width: "48%",
+    borderRadius: 15,
+    paddingVertical: 13,
+    alignItems: "center",
+  },
+
+  summaryIcon: {
+    fontSize: 22,
+  },
+
+  summaryLabel: {
+    color: "#73867A",
+    fontSize: 12,
+    marginTop: 5,
+  },
+
+  summaryTime: {
+    fontSize: 19,
+    fontWeight: "800",
+    marginTop: 5,
+  },
+
+  // SECTION
+  sectionCard: {
+    backgroundColor: "#FFFFFF",
+    padding: 17,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#E5EFE8",
+    marginBottom: 20,
+  },
+
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 17,
+  },
+
+  sectionIcon: {
+    fontSize: 28,
+    marginRight: 12,
+  },
+
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: "#315E48",
+  },
+
+  sectionSubtitle: {
+    fontSize: 12,
+    color: "#91A397",
+    marginTop: 4,
+  },
+
+  // OCR
+  ocrButton: {
+    backgroundColor: "#36966A",
+    paddingVertical: 16,
+    borderRadius: 16,
+    alignItems: "center",
+    marginBottom: 12,
+  },
+
+  ocrButtonText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  libraryButton: {
+    backgroundColor: "#E8F5EE",
+    paddingVertical: 15,
+    borderRadius: 16,
+    alignItems: "center",
+    marginBottom: 10,
+  },
+
+  libraryButtonText: {
+    color: "#39765A",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+
+  note: {
+    fontSize: 12,
+    color: "#82968A",
+    lineHeight: 19,
+    marginTop: 5,
+  },
+
+  // THÊM THỦ CÔNG
+  addMedicineButton: {
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#36966A",
+    borderStyle: "dashed",
+    paddingVertical: 17,
+    borderRadius: 18,
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "center",
+    marginBottom: 22,
+  },
+
+  addMedicineIcon: {
+    fontSize: 22,
+    color: "#36966A",
+    fontWeight: "800",
+    marginRight: 8,
+  },
+
+  addMedicineText: {
+    color: "#36966A",
+    fontSize: 16,
+    fontWeight: "800",
+  },
+
+  // CARD THUỐC
+  medicineCard: {
+    backgroundColor: "#FFFFFF",
+    padding: 18,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#DCEEE3",
+    marginBottom: 22,
+    shadowColor: "#426B52",
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 22,
+  },
+
+  cardNumber: {
+    width: 45,
+    height: 45,
+    borderRadius: 15,
+    backgroundColor: "#DDF5E8",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+
+  cardNumberText: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#36966A",
+  },
+
+  cardHeaderInfo: {
+    flex: 1,
+  },
+
+  cardTitle: {
+    fontSize: 19,
+    fontWeight: "800",
+    color: "#315E48",
+  },
+
+  cardSubtitle: {
+    fontSize: 12,
+    color: "#91A397",
+    marginTop: 4,
+  },
+
+  deleteButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: "#FFF0F0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  deleteText: {
+    color: "#D9534F",
+    fontWeight: "800",
+    fontSize: 18,
+  },
+
+  // INPUT
+  label: {
+    fontSize: 14,
+    fontWeight: "800",
+    marginBottom: 8,
+    color: "#456653",
+  },
+
+  required: {
+    color: "#E56C6C",
+  },
+
+  input: {
+    borderWidth: 1,
+    borderColor: "#E0EAE3",
+    marginBottom: 18,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
+    fontSize: 15,
+    borderRadius: 15,
+    backgroundColor: "#F9FCFA",
+    width: "100%",
+    minHeight: 50,
+    color: "#345744",
+  },
+
+  // GHI CHÚ OCR
+  ocrNoteBox: {
+    backgroundColor: "#FFF9E9",
+    borderRadius: 16,
+    padding: 13,
+    marginBottom: 18,
+  },
+
+  ocrNoteTitle: {
+    fontWeight: "800",
+    color: "#96763A",
+    fontSize: 13,
+    marginBottom: 7,
+  },
+
+  ghiChuText: {
+    color: "#786744",
+    fontSize: 13,
+    lineHeight: 20,
+  },
+
+  // THÔNG TIN THUỐC
+  thongTinThuocBox: {
+    backgroundColor: "#F0F8FF",
+    borderRadius: 18,
+    padding: 15,
+    marginBottom: 18,
+    borderWidth: 1,
+    borderColor: "#D9EAF7",
+  },
+
+  thongTinThuocTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#35678A",
+    marginBottom: 15,
+  },
+
+  thongTinItem: {
+    marginBottom: 14,
+  },
+
+  thongTinLabel: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#3D6885",
+    marginBottom: 6,
+  },
+
+  thongTinText: {
+    fontSize: 13,
+    color: "#496779",
+    lineHeight: 21,
+  },
+
+  thongTinCanhBao: {
+    fontSize: 11,
+    color: "#8096A5",
+    lineHeight: 18,
+    fontStyle: "italic",
+    marginTop: 4,
+  },
+
+  // GIỜ UỐNG
+  timeHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+
+  timeHint: {
+    color: "#91A397",
+    fontSize: 11,
+    marginBottom: 8,
+  },
+
+  noteGio: {
+    fontSize: 12,
+    color: "#91A397",
+    lineHeight: 19,
+    marginBottom: 12,
+  },
+
+  khungGioUong: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+
+  nutGioUong: {
+    width: "48%",
+    paddingVertical: 15,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 125,
+    position: "relative",
+  },
+
+  iconGio: {
+    fontSize: 27,
+    marginBottom: 7,
+  },
+
+  tenBuoi: {
+    fontSize: 13,
+    color: "#75877C",
+    fontWeight: "500",
+  },
+
+  gio: {
+    fontSize: 21,
+    fontWeight: "800",
+    color: "#355846",
+    marginTop: 7,
+  },
+
+  checkCircle: {
+    position: "absolute",
+    right: 9,
+    top: 9,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  checkText: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  selectedTimeBox: {
+    backgroundColor: "#EAF7EF",
+    borderRadius: 13,
+    padding: 12,
+    marginTop: 14,
+  },
+
+  selectedTimeText: {
+    color: "#39765A",
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 19,
+  },
+
+  // LƯU
+  saveButton: {
+    backgroundColor: "#36966A",
+    paddingVertical: 18,
+    borderRadius: 18,
+    alignItems: "center",
+    marginTop: 5,
+    shadowColor: "#36966A",
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
+  },
+
+  saveButtonText: {
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "800",
+  },
+
+  // LƯU Ý
+  warningBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    backgroundColor: "#FFF8E8",
+    borderRadius: 17,
+    padding: 15,
+    marginTop: 22,
+  },
+
+  warningIcon: {
+    fontSize: 19,
+    marginRight: 10,
+  },
+
+  warningText: {
+    flex: 1,
+    color: "#8C7850",
+    fontSize: 12,
+    lineHeight: 20,
+  },
+
+  // XEM TRƯỚC ẢNH OCR
+  previewOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.65)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  previewCard: {
+    width: "100%",
+    maxHeight: "90%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 18,
+    alignItems: "center",
+  },
+  previewTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#355846",
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  previewSubtitle: {
+    fontSize: 13,
+    color: "#75877C",
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 15,
+  },
+  previewImage: {
+    width: "100%",
+    height: 420,
+    resizeMode: "contain",
+    backgroundColor: "#F5F5F5",
+    borderRadius: 12,
+  },
+  previewUseButton: {
+    width: "100%",
+    backgroundColor: "#36966A",
+    paddingVertical: 15,
+    borderRadius: 14,
+    alignItems: "center",
+    marginTop: 15,
+  },
+  previewUseText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  previewRetakeButton: {
+    width: "100%",
+    backgroundColor: "#EAF7EF",
+    paddingVertical: 14,
+    borderRadius: 14,
+    alignItems: "center",
+    marginTop: 10,
+  },
+  previewRetakeText: {
+    color: "#39765A",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+
+});

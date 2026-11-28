@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "Thu",
@@ -7,7 +8,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "thu",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true
     },
@@ -18,10 +18,12 @@
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
+      "googleServicesFile": "./google-services.json",
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.RECORD_AUDIO"
-      ]
+      ],
+      "package": "com.anhthu11.Thu"
     },
     "web": {
       "output": "static",

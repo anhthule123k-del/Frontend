@@ -1,6 +1,7 @@
+
 # Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
-# dependencies
+# Dependencies
 node_modules/
 
 # Expo
@@ -21,7 +22,7 @@ expo-env.d.ts
 # Metro
 .metro-health-check*
 
-# debug
+# Debug
 npm-debug.*
 yarn-debug.*
 yarn-error.*
@@ -30,14 +31,40 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# Windows
+Thumbs.db
+desktop.ini
+
+# Local environment files
+.env
+.env.*
+!.env.example
 .env*.local
 
-# typescript
+# Private Firebase configuration
+google-services.json
+GoogleService-Info.plist
+
+# Firebase Admin private keys
+firebase-admin*.json
+*firebase-adminsdk*.json
+serviceAccountKey.json
+
+# TypeScript
 *.tsbuildinfo
 
+# Example files
 app-example
 
-# generated native folders
+# Generated native folders
 /ios
 /android
+
+# IDE
+.vscode/
+.idea/
+
+# Temporary files
+*.log
+*.tmp
+*.bak

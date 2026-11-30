@@ -14,6 +14,7 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import axios from "axios";
 import { api, THONG_TIN_ID, API_BASE_URL } from "../../services/api";
+import { huyLichTheoTenVaGio } from "../../services/notifications";
 
 interface Thuoc {
   id: string;
@@ -484,25 +485,42 @@ export default function DanhSachThuoc() {
 
   // ================= XÓA THUỐC =================
 
-  const handleDelete = async (id: string) => {
-    Alert.alert("Xóa thuốc", "Bạn có chắc muốn xóa thuốc này không?", [
-      { text: "Hủy", style: "cancel" },
-      {
-        text: "Xóa",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await api(`/thuoc/${id}`, {
-              method: "DELETE",
-            });
+  const handleDelete = async (thuoc: Thuoc) => {
+    Alert.alert(
+      "Xóa thuốc",
+      `Bạn có chắc muốn xóa ${thuoc.tenThuoc} không?`,
+      [
+        { text: "Hủy", style: "cancel" },
+        {
+          text: "Xóa",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              // 1. Xóa thuốc khỏi BE / MySQL
+              await api(`/thuoc/${thuoc.id}`, {
+                method: "DELETE",
+              });
 
-            await loadThuocList();
-          } catch (error: any) {
-            Alert.alert("Lỗi", error?.message || "Không thể xóa thuốc.");
-          }
+              // 2. Hủy lịch nhắc tương ứng trên điện thoại
+              await huyLichTheoTenVaGio(thuoc.tenThuoc, thuoc.gioUong);
+
+              // 3. Tải lại danh sách thuốc
+              await loadThuocList();
+
+              Alert.alert(
+                "Thành công",
+                "Đã xóa thuốc và hủy lịch nhắc tương ứng."
+              );
+            } catch (error: any) {
+              Alert.alert(
+                "Lỗi",
+                error?.message || "Không thể xóa thuốc."
+              );
+            }
+          },
         },
-      },
-    ]);
+      ]
+    );
   };
 
   // ================= ĐÓNG NHẮC =================
@@ -652,7 +670,7 @@ export default function DanhSachThuoc() {
 
                 <TouchableOpacity
                   style={styles.deleteButton}
-                  onPress={() => handleDelete(item.id)}
+                  onPress={() => handleDelete(item)}
                 >
                   <FontAwesome name="trash-o" size={19} color="#E36B70" />
                 </TouchableOpacity>

@@ -18,6 +18,7 @@ import * as ExpoCamera from "expo-camera";
 const CameraView: any = (ExpoCamera as any).CameraView;
 import * as FileSystem from "expo-file-system/legacy";
 import { api, THONG_TIN_ID } from "../../services/api";
+import { xinQuyenThongBao, datLichNhacThuoc, huyLichTheoTenVaGio } from "../../services/notifications";
 import {
   layThoiGianUong,
   THOI_GIAN_MAC_DINH,
@@ -435,36 +436,61 @@ export default function ThemThuoc() {
     try {
       setDangLuu(true);
 
+      // Xin quyền thông báo trên điện thoại người bệnh
+      const duocCapQuyenThongBao = await xinQuyenThongBao();
       let tongBanGhi = 0;
+      let tongThongBao = 0;
 
       for (const medicine of danhSachThuoc) {
         for (const gio of medicine.gioUong) {
+          const lieuDung = (medicine.lieuDungTheoGio?.[gio] || medicine.lieuDung || "").trim();
+
+          // Lưu lịch uống vào Backend
           await api("/thuoc", {
             method: "POST",
             body: JSON.stringify({
               thongTinId: THONG_TIN_ID,
               tenThuoc: medicine.tenThuoc.trim(),
               mauThuoc: medicine.mauSac.trim() || null,
-              lieuDung: (medicine.lieuDungTheoGio?.[gio] || medicine.lieuDung).trim(),
+              lieuDung,
               lanMoiNgay: medicine.lanMoiNgay.trim()
                 ? Number(medicine.lanMoiNgay)
                 : null,
               gioUong: gio,
             }),
           });
-
           tongBanGhi++;
+
+          // Tạo lịch nhắc cục bộ, chỉ trên điện thoại bệnh nhân
+          if (duocCapQuyenThongBao) {
+            try {
+              // Hủy lịch HappyCare cũ trùng tên thuốc và giờ trước khi tạo lịch mới
+              await huyLichTheoTenVaGio(medicine.tenThuoc.trim(), gio);
+              await datLichNhacThuoc({
+                tenThuoc: medicine.tenThuoc.trim(),
+                soLuong: lieuDung,
+                gio,
+                thongTin: medicine.ghiChu || undefined,
+              });
+              tongThongBao++;
+            } catch (loiThongBao: any) {
+              console.log("Lỗi tạo lịch thông báo:", loiThongBao);
+            }
+          }
         }
       }
 
       Alert.alert(
         "Thành công 💚",
-        `Đã lưu ${danhSachThuoc.length} thuốc và ${tongBanGhi} lịch uống.`
+        duocCapQuyenThongBao
+          ? `Đã lưu ${danhSachThuoc.length} thuốc, ${tongBanGhi} lịch uống và tạo ${tongThongBao} lịch nhắc trên điện thoại.`
+          : `Đã lưu ${danhSachThuoc.length} thuốc và ${tongBanGhi} lịch uống.\n\nBạn chưa cấp quyền thông báo nên điện thoại chưa tạo lịch nhắc uống thuốc.`
       );
 
       setDanhSachThuoc([]);
 
       router.push("/DanhSachThuoc");
+
     } catch (error: any) {
       console.log("Lỗi lưu thuốc:", error);
 

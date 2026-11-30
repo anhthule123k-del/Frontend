@@ -1,5 +1,5 @@
 
-export const API_BASE_URL = "http://192.168.1.29:3000/api";
+export const API_BASE_URL = "http://192.168.1.70:3000/api";
 
 // Tạm dùng user ID = 1 để demo
 export const THONG_TIN_ID = 1;
